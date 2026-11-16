@@ -53,7 +53,10 @@ fn with_ws<T>(
 #[tauri::command]
 fn open_workspace(state: State<'_, AppState>, path: String) -> Result<String, String> {
     let ws = Workspace::open(&path).map_err(map_err)?;
-    let root = ws.root().to_string_lossy().into_owned();
+    // 返回给前端时去掉 \\?\，避免拼接 baseAbs 后再解析相对链接出错
+    let root = strip_verbatim_prefix(ws.root())
+        .to_string_lossy()
+        .into_owned();
     *state.workspace.lock() = Some(ws);
     settings_store::push_recent(&root, "folder");
     Ok(root)
@@ -61,11 +64,11 @@ fn open_workspace(state: State<'_, AppState>, path: String) -> Result<String, St
 
 #[tauri::command]
 fn get_workspace_root(state: State<'_, AppState>) -> Result<Option<String>, String> {
-    Ok(state
-        .workspace
-        .lock()
-        .as_ref()
-        .map(|w| w.root().to_string_lossy().into_owned()))
+    Ok(state.workspace.lock().as_ref().map(|w| {
+        strip_verbatim_prefix(w.root())
+            .to_string_lossy()
+            .into_owned()
+    }))
 }
 
 #[tauri::command]
@@ -263,19 +266,69 @@ fn is_doc_ext(path: &Path) -> bool {
     is_allowed_text_ext(path)
 }
 
+/// 相对路径严格相对于当前文件所在目录（支持 `../`）。
 fn join_base_href(base_dir: &Path, href: &str) -> Result<PathBuf, String> {
     let href = href.replace('\\', "/");
-    if href.split('/').any(|p| p == "..") {
-        return Err("链接路径不允许 ..".into());
-    }
-    let mut out = base_dir.to_path_buf();
+    let mut out = strip_verbatim_prefix(base_dir);
     for part in href.split('/') {
         if part.is_empty() || part == "." {
             continue;
         }
+        if part == ".." {
+            if !out.pop() {
+                return Err("链接相对路径超出磁盘根目录".into());
+            }
+            continue;
+        }
+        if part.contains(':') {
+            return Err("链接路径非法".into());
+        }
         out.push(part);
     }
     Ok(out)
+}
+
+/// Windows canonicalize 会产生 `\\?\C:\...`，与普通路径做前缀比较会误判逃逸。
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    if let Some(rest) = s.strip_prefix("//?/") {
+        return PathBuf::from(rest);
+    }
+    PathBuf::from(s.as_ref())
+}
+
+fn path_key(path: &Path) -> String {
+    strip_verbatim_prefix(path)
+        .to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+fn path_is_under_root(path: &Path, root: &Path) -> bool {
+    if let (Ok(p), Ok(r)) = (
+        std::fs::canonicalize(path),
+        std::fs::canonicalize(root),
+    ) {
+        let pk = path_key(&p);
+        let rk = path_key(&r);
+        return pk == rk || pk.starts_with(&(rk.clone() + "\\"));
+    }
+    // 目标尚不存在：canonicalize 失败，改用去 verbatim 后的词法前缀
+    let pk = path_key(path);
+    let rk = path_key(
+        std::fs::canonicalize(root)
+            .map(|p| strip_verbatim_prefix(&p))
+            .unwrap_or_else(|_| strip_verbatim_prefix(root))
+            .as_path(),
+    );
+    pk == rk || pk.starts_with(&(rk + "\\"))
 }
 
 /// 解析文档内链接：锚点 / 本地 md / 外链。
@@ -341,67 +394,63 @@ fn resolve_doc_link(
         href.clone()
     };
 
-    let candidate = {
-        let p = PathBuf::from(&path_str);
-        if p.is_absolute() || (cfg!(windows) && path_str.chars().nth(1) == Some(':')) {
-            p
-        } else {
-            // 相对当前文件目录或工作区根
-            let base_dir = if let Some(abs) = base_abs.as_ref() {
-                PathBuf::from(abs)
-                    .parent()
-                    .map(|d| d.to_path_buf())
-                    .unwrap_or_else(|| PathBuf::from(abs))
-            } else if let Some(rel) = base_rel.as_ref() {
-                let ws = state.workspace.lock();
-                let root = ws
-                    .as_ref()
-                    .map(|w| w.root().to_path_buf())
-                    .ok_or_else(|| "未打开工作区".to_string())?;
-                let parent = Path::new(rel)
-                    .parent()
-                    .map(|d| d.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_default();
-                if parent.is_empty() {
-                    root
-                } else {
-                    root.join(parent)
-                }
+    let abs_link = PathBuf::from(&path_str).is_absolute()
+        || (cfg!(windows) && path_str.chars().nth(1) == Some(':'));
+
+    let ws_root = {
+        let guard = state.workspace.lock();
+        guard.as_ref().map(|w| w.root().to_path_buf())
+    };
+
+    // 相对链接：严格相对「当前打开文件」所在目录
+    let candidate = if abs_link {
+        PathBuf::from(&path_str)
+    } else {
+        let base_dir = if let Some(abs) = base_abs.as_ref() {
+            let abs_p = strip_verbatim_prefix(Path::new(abs));
+            abs_p
+                .parent()
+                .map(|d| d.to_path_buf())
+                .unwrap_or(abs_p)
+        } else if let Some(rel) = base_rel.as_ref() {
+            let root = ws_root
+                .clone()
+                .ok_or_else(|| "未打开工作区，无法解析相对链接".to_string())?;
+            let parent = Path::new(rel)
+                .parent()
+                .map(|d| d.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            if parent.is_empty() {
+                strip_verbatim_prefix(&root)
             } else {
-                let ws = state.workspace.lock();
-                ws.as_ref()
-                    .map(|w| w.root().to_path_buf())
-                    .ok_or_else(|| "无法解析相对链接：无工作区或当前文件".to_string())?
-            };
-            join_base_href(&base_dir, &path_str)?
+                strip_verbatim_prefix(&root.join(parent))
+            }
+        } else {
+            return Ok(ResolveDocLinkResult {
+                kind: "missing".into(),
+                rel_path: None,
+                abs_path: None,
+                exists: false,
+                open_url: None,
+                message: Some("无法解析相对链接：当前文件没有路径（请先保存）".into()),
+            });
+        };
+        match join_base_href(&base_dir, &path_str) {
+            Ok(p) => p,
+            Err(msg) => {
+                return Ok(ResolveDocLinkResult {
+                    kind: "denied".into(),
+                    rel_path: None,
+                    abs_path: None,
+                    exists: false,
+                    open_url: None,
+                    message: Some(msg),
+                });
+            }
         }
     };
 
-    // 若有工作区，相对链接解析结果必须仍在工作区内
-    {
-        let guard = state.workspace.lock();
-        if let Some(ws) = guard.as_ref() {
-            let abs_link = PathBuf::from(&path_str).is_absolute()
-                || (cfg!(windows) && path_str.chars().nth(1) == Some(':'));
-            if !abs_link && !is_under(&candidate, ws.root()) {
-                // 文件可能尚不存在：用字符串前缀粗检
-                let cand_s = candidate.to_string_lossy().replace('/', "\\").to_lowercase();
-                let root_s = ws.root().to_string_lossy().replace('/', "\\").to_lowercase();
-                if !cand_s.starts_with(&root_s) {
-                    return Ok(ResolveDocLinkResult {
-                        kind: "denied".into(),
-                        rel_path: None,
-                        abs_path: None,
-                        exists: false,
-                        open_url: None,
-                        message: Some("链接路径逃逸被拒绝".into()),
-                    });
-                }
-            }
-        }
-    }
-
-    // 尝试补全扩展名
+    // 扩展名补全
     let mut tries = vec![candidate.clone()];
     if candidate.extension().is_none() {
         for ext in ["md", "markdown", "txt"] {
@@ -411,12 +460,11 @@ fn resolve_doc_link(
         }
     }
 
-    for try_path in tries {
-        let exists = try_path.is_file();
-        if !exists {
+    for try_path in &tries {
+        if !try_path.is_file() {
             continue;
         }
-        if !is_doc_ext(&try_path) {
+        if !is_doc_ext(try_path) {
             return Ok(ResolveDocLinkResult {
                 kind: "denied".into(),
                 rel_path: None,
@@ -427,9 +475,9 @@ fn resolve_doc_link(
             });
         }
 
-        let canon = std::fs::canonicalize(&try_path).map_err(|e| e.to_string())?;
+        let canon = std::fs::canonicalize(try_path).map_err(|e| e.to_string())?;
 
-        // 工作区内 → rel
+        // 工作区内 → rel；否则注册为独立文件打开（相对当前文件合法上溯时允许）
         {
             let guard = state.workspace.lock();
             if let Some(ws) = guard.as_ref() {
@@ -448,27 +496,27 @@ fn resolve_doc_link(
             }
         }
 
-        // 已在白名单或可注册为 standalone
         state.allowed_abs.lock().insert(canon.clone());
         return Ok(ResolveDocLinkResult {
             kind: "local".into(),
             rel_path: None,
-            abs_path: Some(canon.to_string_lossy().into_owned()),
+            abs_path: Some(strip_verbatim_prefix(&canon).to_string_lossy().into_owned()),
             exists: true,
             open_url: None,
             message: None,
         });
     }
 
-    // 相对文档未找到：不误开浏览器
+    // 相对文档未找到：展示解析后的绝对路径便于排查
     if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        let resolved = candidate.to_string_lossy();
         return Ok(ResolveDocLinkResult {
             kind: "missing".into(),
             rel_path: None,
-            abs_path: Some(candidate.to_string_lossy().into_owned()),
+            abs_path: Some(resolved.to_string()),
             exists: false,
             open_url: None,
-            message: Some(format!("未找到本地文档: {href}")),
+            message: Some(format!("未找到本地文档: {href} → {resolved}")),
         });
     }
 
@@ -940,13 +988,7 @@ fn emit_open_files(app: &tauri::AppHandle, files: Vec<String>) {
 }
 
 fn is_under(path: &Path, root: &Path) -> bool {
-    let Ok(p) = std::fs::canonicalize(path) else {
-        return false;
-    };
-    let Ok(r) = std::fs::canonicalize(root) else {
-        return false;
-    };
-    p.starts_with(&r)
+    path_is_under_root(path, root)
 }
 
 fn relativize(path: &Path, root: &Path) -> Option<String> {

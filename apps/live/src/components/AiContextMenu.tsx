@@ -23,6 +23,8 @@ type Props = {
   open: boolean;
   hasKey: boolean;
   hasSelection: boolean;
+  /** 右键落在链接上时的 href（本地路径或外链） */
+  linkHref?: string | null;
   /** 所见即所得时显示插入分组 */
   showInsert?: boolean;
   onInsert?: (id: InsertMenuAction) => void;
@@ -31,6 +33,7 @@ type Props = {
   /** 打开完整 AI 面板（可写补充说明） */
   onOpenAiPanel: () => void;
   onEdit: (action: EditMenuAction) => void;
+  onOpenLink?: (href: string) => void;
   onOpenSettings: () => void;
   onClose: () => void;
 };
@@ -72,17 +75,20 @@ export function AiContextMenu({
   open,
   hasKey,
   hasSelection,
+  linkHref = null,
   showInsert = false,
   onInsert,
   onRun,
   onOpenAiPanel,
   onEdit,
+  onOpenLink,
   onOpenSettings,
   onClose,
 }: Props) {
   const [pos, setPos] = useState(() => clampPos(x, y, EST_W, EST_H));
   const rootRef = useRef<HTMLDivElement>(null);
   const quick = getQuickCapabilities();
+  const hasLink = !!(linkHref && linkHref.trim() && linkHref !== "#");
 
   useEffect(() => {
     if (!open) return;
@@ -112,7 +118,7 @@ export function AiContextMenu({
         )
       : clampPos(x, y, EST_W, EST_H);
     setPos(next);
-  }, [open, x, y, hasKey, showInsert]);
+  }, [open, x, y, hasKey, showInsert, hasLink]);
 
   if (!open) return null;
 
@@ -135,6 +141,25 @@ export function AiContextMenu({
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {hasLink && onOpenLink ? (
+        <>
+          <button
+            type="button"
+            className="ai-context-item"
+            title={linkHref ?? undefined}
+            onClick={() => {
+              onOpenLink(linkHref!.trim());
+              onClose();
+            }}
+          >
+            打开链接
+            <span className="ai-context-shortcut">
+              {platformShortcut("Ctrl+Click")}
+            </span>
+          </button>
+          <div className="ai-context-sep" />
+        </>
+      ) : null}
       <button
         type="button"
         className="ai-context-item"

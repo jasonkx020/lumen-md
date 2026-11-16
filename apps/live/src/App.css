@@ -761,6 +761,28 @@ body,
   min-height: 100%;
 }
 
+/* 禁止 Milkdown link-preview 的 <a target=_blank> 走系统浏览器；Ctrl+单击 / 右键打开 */
+.milkdown-link-preview a.link-display,
+.link-preview a.link-display {
+  pointer-events: none;
+}
+
+/* 默认：链接像普通文本，避免误点；按住 Ctrl/⌘ 才显示可点击 */
+.crepe-host .ProseMirror a[href] {
+  cursor: text;
+  text-decoration: none;
+}
+.crepe-host.is-link-follow .ProseMirror a[href],
+body.lumen-link-follow .crepe-host .ProseMirror a[href],
+body.lumen-link-follow .milkdown-link-preview a.link-display {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+body.lumen-link-follow .milkdown-link-preview a.link-display {
+  pointer-events: auto;
+}
+
 .crepe-host .milkdown,
 .crepe-host .milkdown .editor,
 .crepe-host .ProseMirror {

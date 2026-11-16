@@ -65,7 +65,12 @@ import { WorkspaceSearchModal } from "./components/WorkspaceSearchModal";
 import { StructuredDocEditor } from "./components/StructuredDocEditor";
 import { runExport } from "./export/runExport";
 import { useSimulatedProgress } from "./export/useSimulatedProgress";
-import { handleDocLinkClick } from "./links/resolveLink";
+import {
+  findAnchorFromMouseEvent,
+  handleDocLinkClick,
+  looksLikeLocalDocHref,
+  normalizeDocHref,
+} from "./links/resolveLink";
 import { extractMermaidSource } from "./diagrams/normalizeMermaidMd";
 import { extractFormulaLatex } from "./formula/normalizeFormulaMd";
 import {
@@ -184,7 +189,8 @@ export default function App() {
     y: number;
     open: boolean;
     hasSelection: boolean;
-  }>({ x: 0, y: 0, open: false, hasSelection: false });
+    linkHref: string | null;
+  }>({ x: 0, y: 0, open: false, hasSelection: false, linkHref: null });
   const exportProgress = useSimulatedProgress();
 
   tabsRef.current = tabs;
@@ -380,9 +386,11 @@ export default function App() {
       if (usesCrepe(kind)) {
         editorRef.current?.setMarkdown(tab.content);
         setSourceMode(false);
-      } else if (kind === "plain") {
+      } else if (kind === "json" || kind === "yaml" || kind === "plain") {
+        // JSON/YAML/纯文本：默认源码模式（预览与源码同一视图时可再切 Live）
         setSourceMode(true);
       } else {
+        // ini 等仍默认结构化 Live
         setSourceMode(false);
       }
     },
@@ -704,11 +712,40 @@ export default function App() {
       const sel = sourceMode
         ? sourceRef.current?.getSelection() ?? null
         : editorRef.current?.getSelection() ?? null;
+      let linkHref: string | null = null;
+      if (!sourceMode) {
+        const raw = findAnchorFromMouseEvent(e);
+        if (raw && raw !== "#") {
+          linkHref = looksLikeLocalDocHref(raw) ? normalizeDocHref(raw) : raw;
+        } else {
+          // 预览条路径（pointer-events:none 时点在父级）
+          const t = e.target as HTMLElement | null;
+          const preview = t?.closest?.(".link-preview, .milkdown-link-preview");
+          const a = preview?.querySelector?.("a.link-display, a[href], a[data-lumen-href]") as
+            | HTMLAnchorElement
+            | null
+            | undefined;
+          if (a) {
+            const stored =
+              a.getAttribute("data-lumen-href") ||
+              a.getAttribute("href") ||
+              "";
+            const text = (a.textContent || "").trim();
+            const cand = stored && stored !== "#" ? stored : text;
+            if (cand) {
+              linkHref = looksLikeLocalDocHref(cand)
+                ? normalizeDocHref(cand)
+                : cand;
+            }
+          }
+        }
+      }
       setCtxMenu({
         x: e.clientX,
         y: e.clientY,
         open: true,
         hasSelection: !!sel,
+        linkHref,
       });
     },
     [sourceMode],
@@ -1047,7 +1084,8 @@ export default function App() {
       void handleDocLinkClick(href, {
         markdown: currentEditorMarkdown(),
         baseRel: tab?.relPath ?? null,
-        baseAbs: tab?.absPath ?? null,
+        // 工作区 Tab 只有 relPath，必须拼出 abs 才能稳定解析相对链接
+        baseAbs: resolveDocAbs(tab),
         onAnchor: (heading) => jumpOutline(heading),
         onOpenLocal: async ({ relPath, absPath }) => {
           if (relPath) {
@@ -1075,6 +1113,7 @@ export default function App() {
       jumpOutline,
       openOrFocusTab,
       openWorkspaceFile,
+      resolveDocAbs,
     ],
   );
 
@@ -1951,6 +1990,7 @@ export default function App() {
         y={ctxMenu.y}
         hasKey={hasAiKey && !aiKeyInvalid}
         hasSelection={ctxMenu.hasSelection}
+        linkHref={ctxMenu.linkHref}
         showInsert={!sourceMode}
         onInsert={onEditorInsert}
         onRun={(id) => void runAi(id, "")}
@@ -1982,6 +2022,7 @@ export default function App() {
             /* ignore */
           }
         }}
+        onOpenLink={(href) => onEditorLinkClick(href)}
         onOpenSettings={() => setShowLlmSettings(true)}
         onClose={() => setCtxMenu((m) => ({ ...m, open: false }))}
       />

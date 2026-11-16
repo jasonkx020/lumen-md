@@ -15,15 +15,29 @@ export type SourceLanguage =
   | "sql"
   | "shell"
   | "toml"
+  | "makefile"
   | "plain";
 
-export function extOf(path?: string | null): string {
+export function fileBaseName(path?: string | null): string {
   if (!path) return "";
-  const base = path.replace(/^["']|["']$/g, "").split(/[/\\]/).pop() ?? "";
-  const lower = base.toLowerCase();
+  return (
+    path.replace(/^["']|["']$/g, "").split(/[/\\]/).pop() ?? ""
+  ).toLowerCase();
+}
+
+export function extOf(path?: string | null): string {
+  const lower = fileBaseName(path);
   const dot = lower.lastIndexOf(".");
   if (dot < 0 || dot === lower.length - 1) return "";
   return lower.slice(dot + 1);
+}
+
+/** Makefile / makefile / GNUmakefile / *.mk */
+export function isMakefilePath(path?: string | null): boolean {
+  const base = fileBaseName(path);
+  if (!base) return false;
+  if (base === "makefile" || base === "gnumakefile") return true;
+  return extOf(path) === "mk";
 }
 
 /** 无路径未命名 → markdown；md/markdown → markdown；json/yml/yaml/ini → 对应；其余 plain。 */
@@ -47,8 +61,11 @@ export function usesCrepe(kind: DocKind): boolean {
 
 /** 按路径扩展名解析源码语言（用于语法提示）。 */
 export function sourceLanguageFromPath(path?: string | null): SourceLanguage {
+  if (isMakefilePath(path)) return "makefile";
   const ext = extOf(path);
   switch (ext) {
+    case "mk":
+      return "makefile";
     case "md":
     case "markdown":
       return "markdown";

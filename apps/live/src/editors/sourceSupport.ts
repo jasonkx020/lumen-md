@@ -19,6 +19,7 @@ import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { load as yamlLoad } from "js-yaml";
 import { parse as parseToml, TomlError } from "smol-toml";
 import type { SourceLanguage } from "../docKind";
+import { makefileExtensions } from "./makefileMode";
 
 function iniLanguage(): Extension {
   // legacy-modes 与 language 包偶有类型冲突，运行时可用
@@ -200,6 +201,8 @@ function languageCore(lang: SourceLanguage): Extension[] {
       return [shellLanguage()];
     case "toml":
       return [tomlLanguage(), tomlLinter(), lintGutter()];
+    case "makefile":
+      return makefileExtensions();
     default:
       return [];
   }

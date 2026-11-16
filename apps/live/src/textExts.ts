@@ -44,13 +44,17 @@ export const EDITABLE_TEXT_EXTS = [
   "rb",
   "lua",
   "sql",
+  "mk",
 ] as const;
 
 const EXT_SET = new Set<string>(EDITABLE_TEXT_EXTS);
 
+const MAKEFILE_NAMES = new Set(["makefile", "gnumakefile"]);
+
 export function isEditableTextPath(p: string): boolean {
   const base = p.replace(/^["']|["']$/g, "").split(/[/\\]/).pop() ?? "";
   const lower = base.toLowerCase();
+  if (MAKEFILE_NAMES.has(lower)) return true;
   const dot = lower.lastIndexOf(".");
   if (dot < 0 || dot === lower.length - 1) return false;
   return EXT_SET.has(lower.slice(dot + 1));

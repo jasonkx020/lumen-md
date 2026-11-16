@@ -19,9 +19,11 @@ import {
   codeBlockSchema,
   setBlockTypeCommand,
 } from "@milkdown/kit/preset/commonmark";
-import { replaceAll, replaceRange } from "@milkdown/kit/utils";
+import { Plugin } from "@milkdown/kit/prose/state";
+import { $prose, replaceAll, replaceRange } from "@milkdown/kit/utils";
 import { upload, uploadConfig } from "@milkdown/kit/plugin/upload";
 import { codeBlockConfig } from "@milkdown/kit/component/code-block";
+import { linkAttr, linkSchema } from "@milkdown/kit/preset/commonmark";
 import {
   extractMermaidSource,
   prepareMermaidSource,
@@ -61,7 +63,11 @@ import {
 } from "../markdown/tableCellSelection";
 import { resolveAssetUrl, saveAssetFile } from "../assets/saveAsset";
 import { setHtmlAssetDocAbs } from "../markdown/htmlAssetContext";
-import { findAnchorFromMouseEvent } from "../links/resolveLink";
+import {
+  findAnchorFromMouseEvent,
+  looksLikeLocalDocHref,
+  normalizeDocHref,
+} from "../links/resolveLink";
 import {
   FormulaVisualEditor,
   type FormulaDisplayKind,
@@ -76,6 +82,42 @@ import {
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 import "@milkdown/prose/tables/style/tables.css";
+
+/** ProseMirror 链接点击回调（$prose 需模块级单例） */
+const lumenLinkClickRef: { current: ((href: string) => void) | undefined } = {
+  current: undefined,
+};
+
+const lumenLinkOpenPlugin = $prose((ctx) => {
+  const type = linkSchema.type(ctx);
+  return new Plugin({
+    props: {
+      handleClick: (view, pos, event) => {
+        if (event.button !== 0) return false;
+        // 仅 Ctrl/⌘+单击打开；普通单击留给光标/编辑
+        if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) {
+          return false;
+        }
+        const $pos = view.state.doc.resolve(pos);
+        const mark =
+          type.isInSet($pos.marks()) ||
+          type.isInSet(view.state.storedMarks || []);
+        if (!mark) {
+          const href = findAnchorFromMouseEvent(event);
+          if (!href || href === "#") return false;
+          event.preventDefault();
+          lumenLinkClickRef.current?.(href);
+          return true;
+        }
+        const href = String(mark.attrs.href || "").trim();
+        if (!href) return false;
+        event.preventDefault();
+        lumenLinkClickRef.current?.(href);
+        return true;
+      },
+    },
+  });
+});
 
 export type SelectionMeta = {
   text: string;
@@ -205,6 +247,7 @@ export const CrepeEditor = forwardRef<CrepeEditorHandle, Props>(
     const suppressRef = useRef(0);
     onChangeRef.current = onChange;
     onLinkClickRef.current = onLinkClick;
+    lumenLinkClickRef.current = onLinkClick;
     onContextMenuRef.current = onContextMenu;
     onAssetErrorRef.current = onAssetError;
     docAbsRef.current = docAbsPath;
@@ -976,6 +1019,10 @@ export const CrepeEditor = forwardRef<CrepeEditorHandle, Props>(
       });
       crepe.editor
         .config((ctx) => {
+          // 正文 <a> 禁止默认导航（否则相对路径 → http://tauri.localhost/...）
+          ctx.set(linkAttr.key, () => ({
+            onclick: "return false;",
+          }));
           ctx.update(codeBlockConfig.key, (prev) => ({
             ...prev,
             renderPreview: (language, content, applyPreview) => {
@@ -1018,7 +1065,8 @@ export const CrepeEditor = forwardRef<CrepeEditorHandle, Props>(
             },
           }));
         })
-        .use(upload);
+        .use(upload)
+        .use(lumenLinkOpenPlugin);
       if (htmlEnabled) {
         crepe.editor
           .use(htmlBlockSchema)
@@ -1089,32 +1137,136 @@ export const CrepeEditor = forwardRef<CrepeEditorHandle, Props>(
     useEffect(() => {
       const el = rootRef.current;
       if (!el) return;
-      const onClick = (e: MouseEvent) => {
-        if (e.defaultPrevented) return;
-        if (e.button !== 0) return;
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        // 仅拦截真实 <a href>，避免影响 Crepe 工具条 / 按钮
+
+      const localPathFromAnchor = (a: HTMLAnchorElement): string | null => {
+        const stored =
+          a.getAttribute("data-lumen-href") ||
+          a.getAttribute("href") ||
+          a.dataset.href ||
+          "";
+        if (stored && stored !== "#" && !/^https?:\/\//i.test(stored)) {
+          return stored.trim();
+        }
+        const resolved = a.href || "";
+        if (resolved && looksLikeLocalDocHref(resolved)) {
+          return normalizeDocHref(stored && stored !== "#" ? stored : resolved);
+        }
+        if (stored && stored !== "#" && looksLikeLocalDocHref(stored)) {
+          return normalizeDocHref(stored);
+        }
+        const text = (a.textContent || "").trim();
+        if (text && looksLikeLocalDocHref(text)) return text;
+        return null;
+      };
+
+      const hrefFromPreview = (preview: Element): string | null => {
+        const a = preview.querySelector<HTMLAnchorElement>(
+          "a.link-display, a[href], a[data-lumen-href]",
+        );
+        return a ? localPathFromAnchor(a) : null;
+      };
+
+      const shouldHandle = (e: MouseEvent): string | null => {
+        if (e.button !== 0) return null;
+        // 仅 Ctrl/⌘+单击打开链接
+        if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return null;
         const t = e.target as HTMLElement | null;
-        if (t?.closest?.(".milkdown-toolbar, .milkdown-slash-menu, .crepe-menu")) {
-          return;
+        if (
+          t?.closest?.(".milkdown-toolbar, .milkdown-slash-menu, .crepe-menu")
+        ) {
+          return null;
+        }
+        if (
+          t?.closest?.(
+            ".milkdown-link-preview .button, .link-preview .button, .link-icon, .link-edit-button, .link-remove-button",
+          )
+        ) {
+          return null;
+        }
+        const preview = t?.closest?.(".link-preview, .milkdown-link-preview");
+        if (preview) {
+          return hrefFromPreview(preview);
+        }
+        const inEditor = !!(t && el.contains(t));
+        if (!inEditor) return null;
+
+        const path =
+          typeof e.composedPath === "function" ? e.composedPath() : [];
+        for (const n of path) {
+          if (n instanceof HTMLAnchorElement) {
+            const local = localPathFromAnchor(n);
+            if (local) return local;
+          }
         }
         const href = findAnchorFromMouseEvent(e);
+        if (!href || href === "#") return null;
+        if (looksLikeLocalDocHref(href)) return normalizeDocHref(href);
+        return href;
+      };
+
+      const onClick = (e: MouseEvent) => {
+        // 普通单击也挡住默认导航，避免 WebView 把相对路径当成 tauri.localhost
+        const t = e.target as HTMLElement | null;
+        const inEditor = !!(t && el.contains(t));
+        const inPreview = !!t?.closest?.(".milkdown-link-preview, .link-preview");
+        if (inEditor || inPreview) {
+          const a =
+            findAnchorFromMouseEvent(e) ||
+            (t?.closest?.("a") ? "x" : null);
+          if (a) {
+            e.preventDefault();
+          }
+        }
+        const href = shouldHandle(e);
         if (!href) return;
-        e.preventDefault();
+        e.stopImmediatePropagation();
         onLinkClickRef.current?.(href);
+      };
+      const onAuxClick = (e: MouseEvent) => {
+        const t = e.target as HTMLElement | null;
+        if (!t) return;
+        const inEditor = el.contains(t);
+        const inPreview = !!t.closest?.(".milkdown-link-preview, .link-preview");
+        if (!inEditor && !inPreview) return;
+        if (findAnchorFromMouseEvent(e) || t.closest?.("a")) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
       };
       const onCtx = (e: MouseEvent) => {
         const t = e.target as HTMLElement | null;
-        // 工具条等区域保留默认/组件自身菜单
         if (t?.closest?.(".milkdown-toolbar, .milkdown-slash-menu, .crepe-menu")) {
           return;
         }
         onContextMenuRef.current?.(e);
       };
-      el.addEventListener("click", onClick, true);
+
+      // 按住 Ctrl/⌘ 时显示「可跟随链接」样式
+      const syncFollowMod = (down: boolean) => {
+        el.classList.toggle("is-link-follow", down);
+        document.body.classList.toggle("lumen-link-follow", down);
+      };
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Control" || e.key === "Meta") syncFollowMod(true);
+      };
+      const onKeyUp = (e: KeyboardEvent) => {
+        if (e.key === "Control" || e.key === "Meta") syncFollowMod(false);
+      };
+      const onBlurWin = () => syncFollowMod(false);
+
+      document.addEventListener("click", onClick, true);
+      document.addEventListener("auxclick", onAuxClick, true);
+      window.addEventListener("keydown", onKeyDown, true);
+      window.addEventListener("keyup", onKeyUp, true);
+      window.addEventListener("blur", onBlurWin);
       el.addEventListener("contextmenu", onCtx);
       return () => {
-        el.removeEventListener("click", onClick, true);
+        syncFollowMod(false);
+        document.removeEventListener("click", onClick, true);
+        document.removeEventListener("auxclick", onAuxClick, true);
+        window.removeEventListener("keydown", onKeyDown, true);
+        window.removeEventListener("keyup", onKeyUp, true);
+        window.removeEventListener("blur", onBlurWin);
         el.removeEventListener("contextmenu", onCtx);
       };
     }, []);

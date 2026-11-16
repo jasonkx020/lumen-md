@@ -295,6 +295,7 @@ pub const ALLOWED_TEXT_EXTS: &[&str] = &[
     "rb",
     "lua",
     "sql",
+    "mk",
 ];
 
 pub fn is_allowed_text_ext(path: &Path) -> bool {
@@ -302,6 +303,10 @@ pub fn is_allowed_text_ext(path: &Path) -> bool {
         .file_name()
         .map(|s| s.to_string_lossy().to_lowercase())
         .unwrap_or_default();
+    // Makefile / GNUmakefile（无扩展名）
+    if name == "makefile" || name == "gnumakefile" {
+        return true;
+    }
     let Some(dot) = name.rfind('.') else {
         return false;
     };
@@ -324,6 +329,9 @@ mod tests {
         assert!(is_allowed_text_ext(Path::new("note.markdown")));
         assert!(!is_allowed_text_ext(Path::new("app.exe")));
         assert!(!is_allowed_text_ext(Path::new("noext")));
+        assert!(is_allowed_text_ext(Path::new("Makefile")));
+        assert!(is_allowed_text_ext(Path::new("GNUmakefile")));
+        assert!(is_allowed_text_ext(Path::new("build.mk")));
     }
 
     #[test]
