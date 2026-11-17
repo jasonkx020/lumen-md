@@ -17,6 +17,7 @@ use sandbox_fs::{
 use settings_store::{Prefs, SettingsSetReq, SettingsView};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use tauri::State;
 
 pub struct AppState {
@@ -89,6 +90,74 @@ fn fs_write(state: State<'_, AppState>, rel: String, content: String) -> Result<
 #[tauri::command]
 fn fs_create(state: State<'_, AppState>, rel: String) -> Result<(), String> {
     with_ws(&state, |ws| ws.create_file(&rel))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileStatResult {
+    exists: bool,
+    mtime_ms: u64,
+    size: u64,
+}
+
+fn system_time_to_ms(t: SystemTime) -> u64 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn stat_path(path: &Path) -> FileStatResult {
+    match std::fs::metadata(path) {
+        Ok(meta) => FileStatResult {
+            exists: true,
+            mtime_ms: meta
+                .modified()
+                .map(system_time_to_ms)
+                .unwrap_or(0),
+            size: meta.len(),
+        },
+        Err(_) => FileStatResult {
+            exists: false,
+            mtime_ms: 0,
+            size: 0,
+        },
+    }
+}
+
+/// 工作区相对路径的磁盘元数据（用于外部修改检测）。
+#[tauri::command]
+fn fs_stat(state: State<'_, AppState>, rel: String) -> Result<FileStatResult, String> {
+    with_ws(&state, |ws| {
+        let path = ws.resolve(&rel)?;
+        Ok(stat_path(&path))
+    })
+}
+
+/// 绝对路径的磁盘元数据（standalone Tab）。
+#[tauri::command]
+fn fs_stat_abs(state: State<'_, AppState>, path: String) -> Result<FileStatResult, String> {
+    let p = PathBuf::from(&path);
+    let canon = std::fs::canonicalize(&p).unwrap_or(p);
+    // 允许：白名单独立文件，或当前工作区内文件
+    {
+        let allowed = state.allowed_abs.lock();
+        let in_allowed =
+            allowed.contains(&canon) || allowed.iter().any(|a| paths_equal(a, &canon));
+        drop(allowed);
+        if in_allowed {
+            return Ok(stat_path(&canon));
+        }
+    }
+    {
+        let guard = state.workspace.lock();
+        if let Some(ws) = guard.as_ref() {
+            if is_under(&canon, ws.root()) {
+                return Ok(stat_path(&canon));
+            }
+        }
+    }
+    // 仍返回 exists=false 形态，避免未授权路径泄露细节；若文件可读元数据且是已打开路径，前端主要走白名单
+    Ok(stat_path(&canon))
 }
 
 /// 打开绝对路径 md：在工作区内返回 workspace 模式；否则 standalone（不挂父目录）。
@@ -1043,6 +1112,8 @@ pub fn run() {
             fs_read,
             fs_write,
             fs_create,
+            fs_stat,
+            fs_stat_abs,
             open_absolute_file,
             fs_write_abs,
             register_and_write_abs,

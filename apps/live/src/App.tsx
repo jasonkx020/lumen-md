@@ -10,6 +10,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   fsRead,
+  fsStat,
+  fsStatAbs,
   fsWrite,
   fsWriteAbs,
   openAbsoluteFile,
@@ -842,6 +844,30 @@ export default function App() {
     [flushActiveToTabs, loadTabIntoEditor],
   );
 
+  /** 打开/保存后刷新磁盘 mtime 基线，避免误报外部修改 */
+  const refreshDiskBaseline = useCallback(async (tabId: string) => {
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    if (!tab || (!tab.relPath && !tab.absPath)) return;
+    try {
+      const st = tab.relPath
+        ? await fsStat(tab.relPath)
+        : await fsStatAbs(tab.absPath!);
+      const next = tabsRef.current.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              diskMtimeMs: st.exists ? st.mtimeMs : null,
+              diskConflict: false,
+            }
+          : t,
+      );
+      tabsRef.current = next;
+      setTabs(next);
+    } catch {
+      /* 无工作区 / 无权限时忽略 */
+    }
+  }, []);
+
   const openOrFocusTab = useCallback(
     (tab: EditorTab) => {
       flushActiveToTabs();
@@ -856,6 +882,7 @@ export default function App() {
             content: tab.content,
             savedContent: tab.savedContent,
             dirty: false,
+            diskConflict: false,
           };
           const next = tabsRef.current.map((t) =>
             t.id === existing.id ? updated : t,
@@ -863,6 +890,7 @@ export default function App() {
           tabsRef.current = next;
           setTabs(next);
           loadTabIntoEditor(updated);
+          void refreshDiskBaseline(existing.id);
         } else {
           loadTabIntoEditor(existing);
         }
@@ -888,9 +916,10 @@ export default function App() {
       setActiveId(tab.id);
       activeIdRef.current = tab.id;
       loadTabIntoEditor(tab);
+      if (isRealFile) void refreshDiskBaseline(tab.id);
       setStatus(`已打开 ${tab.title}`);
     },
-    [flushActiveToTabs, loadTabIntoEditor],
+    [flushActiveToTabs, loadTabIntoEditor, refreshDiskBaseline],
   );
 
   const closeTab = useCallback(
@@ -952,11 +981,18 @@ export default function App() {
         await fsWrite(tab.relPath, md);
         const next = tabsRef.current.map((t) =>
           t.id === tab.id
-            ? { ...t, content: md, savedContent: md, dirty: false }
+            ? {
+                ...t,
+                content: md,
+                savedContent: md,
+                dirty: false,
+                diskConflict: false,
+              }
             : t,
         );
         tabsRef.current = next;
         setTabs(next);
+        void refreshDiskBaseline(tab.id);
         setStatus(`已保存 ${tab.relPath}`);
         return;
       }
@@ -964,11 +1000,18 @@ export default function App() {
         await fsWriteAbs(tab.absPath, md);
         const next = tabsRef.current.map((t) =>
           t.id === tab.id
-            ? { ...t, content: md, savedContent: md, dirty: false }
+            ? {
+                ...t,
+                content: md,
+                savedContent: md,
+                dirty: false,
+                diskConflict: false,
+              }
             : t,
         );
         tabsRef.current = next;
         setTabs(next);
+        void refreshDiskBaseline(tab.id);
         setStatus(`已保存 ${tab.title}`);
         return;
       }
@@ -988,6 +1031,7 @@ export default function App() {
         content: md,
         savedContent: md,
         dirty: false,
+        diskConflict: false,
         absPath: abs,
         relPath: undefined,
         docKind: docKindFromPath(abs),
@@ -1000,13 +1044,19 @@ export default function App() {
       removeDraft(tab.id);
       persistUntitledFromTabs(next);
       loadTabIntoEditor(upgraded);
+      void refreshDiskBaseline(upgraded.id);
       setStatus(`已保存 ${upgraded.title}`);
       await restoreUiAfterNativeDialog();
     } catch (e) {
       await restoreUiAfterNativeDialog();
       setStatus(`保存失败: ${e}`);
     }
-  }, [flushActiveToTabs, loadTabIntoEditor, restoreUiAfterNativeDialog]);
+  }, [
+    flushActiveToTabs,
+    loadTabIntoEditor,
+    refreshDiskBaseline,
+    restoreUiAfterNativeDialog,
+  ]);
 
   const openFolderDialog = useCallback(async () => {
     const selected = await open({ directory: true, multiple: false });
@@ -1340,6 +1390,7 @@ export default function App() {
         content: md,
         savedContent: md,
         dirty: false,
+        diskConflict: false,
         absPath: abs,
         relPath: undefined,
         docKind: docKindFromPath(abs),
@@ -1352,13 +1403,133 @@ export default function App() {
       removeDraft(tab.id);
       persistUntitledFromTabs(next);
       loadTabIntoEditor(upgraded);
+      void refreshDiskBaseline(upgraded.id);
       setStatus(`已另存为 ${upgraded.title}`);
       await restoreUiAfterNativeDialog();
     } catch (e) {
       await restoreUiAfterNativeDialog();
       setStatus(`另存为失败: ${e}`);
     }
-  }, [flushActiveToTabs, loadTabIntoEditor, restoreUiAfterNativeDialog]);
+  }, [
+    flushActiveToTabs,
+    loadTabIntoEditor,
+    refreshDiskBaseline,
+    restoreUiAfterNativeDialog,
+  ]);
+
+  // 轮询活动 Tab 磁盘 mtime，检测外部修改
+  useEffect(() => {
+    let cancelled = false;
+    const tick = async () => {
+      if (cancelled || document.visibilityState === "hidden") return;
+      const id = activeIdRef.current;
+      if (!id) return;
+      const tab = tabsRef.current.find((t) => t.id === id);
+      if (!tab || (!tab.relPath && !tab.absPath)) return;
+      if (tab.diskConflict) return;
+      if (tab.diskMtimeMs == null) {
+        void refreshDiskBaseline(tab.id);
+        return;
+      }
+      try {
+        const st = tab.relPath
+          ? await fsStat(tab.relPath)
+          : await fsStatAbs(tab.absPath!);
+        if (cancelled) return;
+        if (!st.exists) {
+          const next = tabsRef.current.map((t) =>
+            t.id === tab.id ? { ...t, diskConflict: true } : t,
+          );
+          tabsRef.current = next;
+          setTabs(next);
+          return;
+        }
+        if (st.mtimeMs !== tab.diskMtimeMs) {
+          const next = tabsRef.current.map((t) =>
+            t.id === tab.id ? { ...t, diskConflict: true } : t,
+          );
+          tabsRef.current = next;
+          setTabs(next);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") void tick();
+    };
+    const timer = window.setInterval(() => void tick(), 1500);
+    document.addEventListener("visibilitychange", onVis);
+    void tick();
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [refreshDiskBaseline, activeId]);
+
+  const reloadActiveFromDisk = useCallback(async () => {
+    flushActiveToTabs();
+    const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
+    if (!tab) return;
+    try {
+      let content: string;
+      if (tab.relPath) {
+        content = await fsRead(tab.relPath);
+      } else if (tab.absPath) {
+        const res = await openAbsoluteFile(tab.absPath);
+        content = res.content;
+      } else {
+        return;
+      }
+      const updated: EditorTab = {
+        ...tab,
+        content,
+        savedContent: content,
+        dirty: false,
+        diskConflict: false,
+      };
+      const next = tabsRef.current.map((t) =>
+        t.id === tab.id ? updated : t,
+      );
+      tabsRef.current = next;
+      setTabs(next);
+      loadTabIntoEditor(updated);
+      void refreshDiskBaseline(tab.id);
+      setStatus(`已从磁盘重新加载 ${tab.title}`);
+    } catch (e) {
+      setStatus(`重新加载失败: ${e}`);
+    }
+  }, [flushActiveToTabs, loadTabIntoEditor, refreshDiskBaseline]);
+
+  const keepEditingDespiteDisk = useCallback(async () => {
+    const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
+    if (!tab || (!tab.relPath && !tab.absPath)) return;
+    try {
+      const st = tab.relPath
+        ? await fsStat(tab.relPath)
+        : await fsStatAbs(tab.absPath!);
+      const next = tabsRef.current.map((t) =>
+        t.id === tab.id
+          ? {
+              ...t,
+              diskConflict: false,
+              // 基线对齐到最新磁盘，之后保存将覆盖
+              diskMtimeMs: st.exists ? st.mtimeMs : t.diskMtimeMs,
+            }
+          : t,
+      );
+      tabsRef.current = next;
+      setTabs(next);
+      setStatus(`已保留当前编辑；保存时将覆盖磁盘上的「${tab.title}」`);
+    } catch {
+      const next = tabsRef.current.map((t) =>
+        t.id === tab.id ? { ...t, diskConflict: false } : t,
+      );
+      tabsRef.current = next;
+      setTabs(next);
+    }
+  }, []);
 
   const jumpFindHit = useCallback(
     (index: number, len: number) => {
@@ -1739,6 +1910,29 @@ export default function App() {
           </aside>
         ) : null}
         <main className="editor-pane">
+          {activeTab?.diskConflict && (activeTab.relPath || activeTab.absPath) ? (
+            <div className="disk-conflict-banner" role="status">
+              <span className="disk-conflict-msg">
+                「{activeTab.title}」已在外部被修改
+              </span>
+              <div className="disk-conflict-actions">
+                <button
+                  type="button"
+                  className="disk-conflict-btn primary"
+                  onClick={() => void reloadActiveFromDisk()}
+                >
+                  重新加载
+                </button>
+                <button
+                  type="button"
+                  className="disk-conflict-btn"
+                  onClick={() => void keepEditingDespiteDisk()}
+                >
+                  保留当前编辑
+                </button>
+              </div>
+            </div>
+          ) : null}
           {frontMatter ? (
             <div className="front-matter-bar" title={frontMatter.raw}>
               <span className="fm-label">YAML</span>

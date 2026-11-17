@@ -2237,6 +2237,46 @@ button.primary:disabled {
   resize: vertical;
 }
 
+.disk-conflict-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.disk-conflict-msg {
+  font-weight: 600;
+}
+
+.disk-conflict-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.disk-conflict-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-elev, var(--bg));
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.disk-conflict-btn.primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
 .front-matter-bar {
   display: flex;
   align-items: center;

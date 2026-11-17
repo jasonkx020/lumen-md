@@ -38,6 +38,20 @@ export async function fsCreate(rel: string): Promise<void> {
   return invoke("fs_create", { rel });
 }
 
+export type FileStatResult = {
+  exists: boolean;
+  mtimeMs: number;
+  size: number;
+};
+
+export async function fsStat(rel: string): Promise<FileStatResult> {
+  return invoke("fs_stat", { rel });
+}
+
+export async function fsStatAbs(path: string): Promise<FileStatResult> {
+  return invoke("fs_stat_abs", { path });
+}
+
 export async function openAbsoluteFile(path: string): Promise<OpenFileResult> {
   return invoke("open_absolute_file", { path });
 }

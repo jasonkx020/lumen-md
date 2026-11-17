@@ -10,6 +10,10 @@ export type EditorTab = {
   relPath?: string;
   absPath?: string;
   docKind?: DocKind;
+  /** 打开/保存/保留当前后记录的磁盘 mtime（ms），用于外部修改检测 */
+  diskMtimeMs?: number | null;
+  /** 磁盘相对基线已变化，等待用户选择重载或保留 */
+  diskConflict?: boolean;
 };
 
 export function fileTitle(path: string): string {
