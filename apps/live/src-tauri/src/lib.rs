@@ -1,4 +1,4 @@
-//! Lumen MD Live — Tauri 命令与沙箱 FS IPC。
+//! 墨见 Mojian — Tauri 命令与沙箱 FS IPC。
 
 mod assets_fs;
 mod export_assets;

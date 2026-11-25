@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -108,7 +109,7 @@ import {
 import { getEditorModule } from "./editors/registry";
 import "./App.css";
 
-const WELCOME = `# Lumen MD Live
+const WELCOME = `# 墨见
 
 在渲染结果里直接写作——标题、**加粗**、*斜体*、列表、表格与代码。
 
@@ -1817,9 +1818,13 @@ export default function App() {
           setShowLlmSettings(true);
           break;
         case "about":
-          window.alert(
-            "Lumen MD Live 0.1\n真所见即所得 Markdown 编辑器\n支持 Windows / macOS / Linux\nCtrl/⌘+/ 源码 · Ctrl/⌘+W 关闭标签",
-          );
+          void getVersion()
+            .catch(() => "0.0.0")
+            .then((ver) => {
+              window.alert(
+                `墨见 Mojian ${ver}\n真所见即所得 Markdown 编辑器\n支持 Windows / macOS / Linux（不兼容 Win7）\nCtrl/⌘+/ 源码 · Ctrl/⌘+W 关闭标签`,
+              );
+            });
           break;
         default: {
           const themeId = themeIdFromAction(action);

@@ -2481,35 +2481,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
-name = "lumen-live"
-version = "0.1.0"
-dependencies = [
- "ammonia",
- "anyhow",
- "base64 0.22.1",
- "comrak",
- "directories",
- "docx-rs",
- "encoding_rs",
- "keyring",
- "parking_lot",
- "reqwest 0.12.28",
- "resvg",
- "scraper",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "thiserror 1.0.69",
- "tokio",
- "url",
- "zip 2.4.2",
-]
-
-[[package]]
 name = "mac"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2627,6 +2598,35 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mojian"
+version = "0.1.0"
+dependencies = [
+ "ammonia",
+ "anyhow",
+ "base64 0.22.1",
+ "comrak",
+ "directories",
+ "docx-rs",
+ "encoding_rs",
+ "keyring",
+ "parking_lot",
+ "reqwest 0.12.28",
+ "resvg",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "thiserror 1.0.69",
+ "tokio",
+ "url",
+ "zip 2.4.2",
 ]
 
 [[package]]

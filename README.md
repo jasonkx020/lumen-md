@@ -1,15 +1,10 @@
-# Lumen MD
+# 墨见（Mojian）
 
-双轨产品：
+本地所见即所得 Markdown 编辑器（Tauri 2 + Milkdown Crepe）。
 
-| 产品 | 技术 | 平台 | 交互 |
-|------|------|------|------|
-| **Live（主产品）** | Tauri 2 + WebView + Milkdown Crepe | **Windows / macOS / Linux** | 真所见即所得（边看边写） |
-| **Classic（可选）** | egui + comrak | Win7 绿包 / 10 / 11 | 块级编辑 + 源码预览 |
+**平台**：Windows 10/11（WebView2）、macOS、Linux。**不兼容 Windows 7。**
 
-## Live（推荐）
-
-### 开发
+## 开发
 
 ```bash
 cd apps/live
@@ -17,7 +12,7 @@ npm install
 npm run tauri dev
 ```
 
-Windows 也可用：
+Windows：
 
 ```bat
 cd apps\live
@@ -25,14 +20,16 @@ npm install
 npm run tauri dev
 ```
 
-### 发布构建
+或根目录：`pack-live.bat`（发布构建）。
+
+## 发布构建
 
 ```bash
 cd apps/live
 npm run tauri build
 ```
 
-产物目录：`apps/live/src-tauri/target/release/` 与 `bundle/`：
+产物：`apps/live/src-tauri/target/release/` 与 `bundle/`。
 
 | 平台 | 常见产物 |
 |------|----------|
@@ -40,7 +37,11 @@ npm run tauri build
 | macOS | `.app` / `.dmg` |
 | Linux | `.deb` / `.rpm` / AppImage（需 WebKitGTK） |
 
-Live 使用独立 `stable` Rust 工具链（见 `apps/live/src-tauri/rust-toolchain.toml`），不占用仓库根 `1.77.2`（供 Classic）。
+Rust 工具链见 `apps/live/src-tauri/rust-toolchain.toml`（`stable`）。
+
+### 版本号
+
+只改一处：[`apps/live/package.json`](apps/live/package.json) 的 `version`。`tauri dev` / `tauri build` 会自动同步到 `tauri.conf.json` 与 `Cargo.toml`。
 
 ### 依赖提示
 
@@ -53,14 +54,9 @@ Live 使用独立 `stable` Rust 工具链（见 `apps/live/src-tauri/rust-toolch
 - `Ctrl/⌘+O` 打开文件夹 · `Ctrl/⌘+S` 保存 · `Ctrl/⌘+/` 源代码模式
 - `Ctrl/⌘+B` / `Ctrl/⌘+I` 加粗/斜体（编辑器内）
 
-## Classic（Win7 绿包）
+## 版本说明
 
-```bat
-rustup run 1.77.2 cargo build -p lumen-cli --release
-pack-green.bat
-```
-
-产物：`dist\lumen.exe`（crt-static）。详见 `crates/lumen-app`。
+见 [CHANGELOG.md](CHANGELOG.md)（当前 **0.1.0** 首次发布）。
 
 ## 架构
 

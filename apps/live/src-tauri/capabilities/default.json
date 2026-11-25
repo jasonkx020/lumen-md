@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Lumen MD Live main window",
+  "description": "墨见 Mojian main window",
   "windows": ["main"],
   "permissions": [
     "core:default",

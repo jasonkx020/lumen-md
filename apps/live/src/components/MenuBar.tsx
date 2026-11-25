@@ -193,7 +193,7 @@ const MENUS: MenuDef[] = [
   {
     id: "help",
     label: "帮助",
-    items: [{ type: "item", label: "关于 Lumen MD Live", action: "about" }],
+    items: [{ type: "item", label: "关于墨见", action: "about" }],
   },
 ];
 

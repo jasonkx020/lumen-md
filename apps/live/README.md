@@ -1,4 +1,4 @@
-# Lumen MD Live
+# 墨见（Mojian）
 
 真 Typora 级所见即所得 Markdown 编辑器（Tauri 2 + Milkdown Crepe）。
 
@@ -17,10 +17,12 @@ npm run tauri build
 
 产物：
 
-- `src-tauri\target\release\lumen-live.exe`
+- `src-tauri\target\release\Mojian.exe`
 - `src-tauri\target\release\bundle\nsis\` / `msi\`
 
-需要 Windows 10/11 与 WebView2 Runtime。Rust 使用本目录 `src-tauri/rust-toolchain.toml` 的 `stable`。
+需要 Windows 10/11 与 WebView2 Runtime（**不兼容 Win7**）。Rust 使用本目录 `src-tauri/rust-toolchain.toml` 的 `stable`。
+
+版本只改 `package.json` 的 `version`；`tauri dev` / `tauri build` 会经 `npm run sync-version` 同步到 `tauri.conf.json` 与 `Cargo.toml`。
 
 安装包已改为 **embedBootstrapper**（内嵌 WebView2 引导程序），不再在安装时临时下载执行外部 bootstrapper。
 
@@ -52,7 +54,7 @@ rem 或在 tauri.conf.json 的 bundle.windows 中配置 certificateThumbprint / 
 也可用 `signtool`：
 
 ```bat
-signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a "lumen-live.exe"
+signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a "Mojian.exe"
 ```
 
 请对 **exe + NSIS/MSI** 一并签名，并带 RFC3161 时间戳。
@@ -70,6 +72,6 @@ signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a "lumen-
 
 1. 使用签名后的正式安装包分发  
 2. 到 [360 软件宝 / 开放平台](https://open.soft.360.cn/) 提交白名单  
-3. 保持固定的 `productName`、`identifier`、`publisher`（当前为 Lumen MD / `com.lumenmd.live`）
+3. 保持固定的 `productName`、`identifier`、`publisher`（当前为 Mojian / `com.mojian.md`）
 
 用户若仍被隔离：在 360 中恢复文件并加入信任区；仅信任**已签名**的正式包。

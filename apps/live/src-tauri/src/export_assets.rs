@@ -217,7 +217,7 @@ fn fetch_remote_image_bytes(url: &str) -> Option<(Vec<u8>, String)> {
 }
 
 fn image_cache_dir() -> Option<PathBuf> {
-    let dirs = ProjectDirs::from("com", "LumenMD", "Lumen MD Live")?;
+    let dirs = ProjectDirs::from("com", "Mojian", "Mojian")?;
     let dir = dirs.cache_dir().join("image-cache");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)

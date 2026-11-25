@@ -1,7 +1,7 @@
 import type { EditorTab } from "../tabs";
 import { createUntitledTab } from "../tabs";
 
-const STORAGE_KEY = "lumen-live.untitled-drafts";
+const STORAGE_KEY = "mojian.untitled-drafts";
 
 export type UntitledDraft = {
   id: string;

@@ -30,7 +30,7 @@ fn filled_ai_replace_map(raw: &HashMap<String, bool>) -> HashMap<String, bool> {
     out
 }
 
-const SERVICE: &str = "lumen-md-live";
+const SERVICE: &str = "mojian";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -302,7 +302,7 @@ pub struct SettingsSetReq {
 }
 
 fn config_dir() -> anyhow::Result<PathBuf> {
-    let dirs = ProjectDirs::from("com", "LumenMD", "Lumen MD Live")
+    let dirs = ProjectDirs::from("com", "Mojian", "Mojian")
         .ok_or_else(|| anyhow::anyhow!("无法定位配置目录"))?;
     let dir = dirs.config_dir();
     fs::create_dir_all(dir)?;
