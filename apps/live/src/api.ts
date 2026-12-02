@@ -275,3 +275,33 @@ export async function llmComplete(args: {
     images: args.images?.length ? args.images : null,
   });
 }
+
+export type UpdateCheckResult = {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  downloadUrl: string;
+  releaseName?: string | null;
+};
+
+export async function checkForUpdate(
+  currentVersion: string,
+): Promise<UpdateCheckResult> {
+  return invoke("check_for_update", { currentVersion });
+}
+
+export type FeedbackKind = "bug" | "idea" | "other";
+
+export async function submitFeedback(args: {
+  kind: FeedbackKind;
+  body: string;
+  contact?: string;
+  appVersion: string;
+}): Promise<void> {
+  return invoke("submit_feedback", {
+    kind: args.kind,
+    body: args.body,
+    contact: args.contact ?? null,
+    appVersion: args.appVersion,
+  });
+}

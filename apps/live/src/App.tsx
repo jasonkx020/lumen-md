@@ -10,6 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
+  checkForUpdate,
   fsRead,
   fsStat,
   fsStatAbs,
@@ -25,6 +26,7 @@ import {
   type PaperLayout,
   type PaperStyle,
   type SettingsView,
+  type UpdateCheckResult,
 } from "./api";
 import type { AiCapabilityId, AiMode } from "./ai/capabilities";
 import { runAiCapability } from "./ai/runAi";
@@ -55,8 +57,12 @@ import {
   type MenuAction,
 } from "./components/MenuBar";
 import { runFormatAction } from "./components/editorCommands";
+import { FeedbackModal } from "./components/FeedbackModal";
 import { LlmSettingsModal } from "./components/LlmSettingsModal";
+import { PrivacyModal } from "./components/PrivacyModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { TipAuthorModal } from "./components/TipAuthorModal";
+import { UpdateAvailableModal } from "./components/UpdateAvailableModal";
 import {
   SourceEditor,
   type SourceEditorHandle,
@@ -157,6 +163,10 @@ export default function App() {
   const [status, setStatus] = useState("就绪");
   const [showSettings, setShowSettings] = useState(false);
   const [showLlmSettings, setShowLlmSettings] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [showTipAuthor, setShowTipAuthor] = useState(false);
+  const [showPrivacy, setShowPrivacy] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [htmlEnabled, setHtmlEnabled] = useState(true);
   const [aiReplaceByCapability, setAiReplaceByCapability] = useState<
     Record<string, boolean>
@@ -1817,6 +1827,38 @@ export default function App() {
         case "openLlmSettings":
           setShowLlmSettings(true);
           break;
+        case "checkUpdate":
+          setStatus("正在检查更新…");
+          void (async () => {
+            try {
+              const ver = await getVersion().catch(() => "0.0.0");
+              const result = await checkForUpdate(ver);
+              if (result.updateAvailable) {
+                setUpdateInfo(result);
+                setStatus(`发现新版本 ${result.latestVersion}`);
+              } else {
+                setUpdateInfo(null);
+                window.alert(
+                  `当前已是最新版本（${result.currentVersion}）`,
+                );
+                setStatus("已是最新版本");
+              }
+            } catch (e) {
+              const msg = e instanceof Error ? e.message : String(e);
+              window.alert(`检查更新失败：${msg}`);
+              setStatus("检查更新失败");
+            }
+          })();
+          break;
+        case "feedback":
+          setShowFeedback(true);
+          break;
+        case "tipAuthor":
+          setShowTipAuthor(true);
+          break;
+        case "privacy":
+          setShowPrivacy(true);
+          break;
         case "about":
           void getVersion()
             .catch(() => "0.0.0")
@@ -2137,6 +2179,22 @@ export default function App() {
         open={showLlmSettings}
         onClose={() => setShowLlmSettings(false)}
         onChanged={applySettingsView}
+      />
+      <UpdateAvailableModal
+        info={updateInfo}
+        onClose={() => setUpdateInfo(null)}
+      />
+      <FeedbackModal
+        open={showFeedback}
+        onClose={() => setShowFeedback(false)}
+      />
+      <TipAuthorModal
+        open={showTipAuthor}
+        onClose={() => setShowTipAuthor(false)}
+      />
+      <PrivacyModal
+        open={showPrivacy}
+        onClose={() => setShowPrivacy(false)}
       />
       <AiDiffModal
         preview={aiDiff}

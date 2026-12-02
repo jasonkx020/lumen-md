@@ -1526,6 +1526,56 @@ button.primary:disabled {
   cursor: not-allowed;
 }
 
+.update-dialog-panel {
+  width: min(400px, 94vw);
+}
+
+.update-dialog-body {
+  margin: 8px 0 16px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.tip-dialog-panel {
+  width: min(360px, 94vw);
+}
+
+.tip-dialog-hint {
+  margin: 0 0 12px;
+  text-align: center;
+}
+
+.tip-dialog-qr-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.tip-dialog-qr {
+  width: 240px;
+  height: 240px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.privacy-dialog-panel {
+  width: min(560px, 94vw);
+}
+
+.privacy-dialog-body {
+  margin: 0 0 12px;
+  max-height: min(52vh, 420px);
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
 /* Settings modal */
 .settings-dialog {
   position: fixed;
@@ -1695,6 +1745,12 @@ button.primary:disabled {
   padding: 6px 12px;
   border-radius: 4px;
   cursor: pointer;
+}
+
+.settings-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 
 .settings-msg {

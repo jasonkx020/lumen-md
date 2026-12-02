@@ -1,14 +1,17 @@
 //! 墨见 Mojian — Tauri 命令与沙箱 FS IPC。
 
 mod assets_fs;
+mod commercial;
 mod export_assets;
 mod export_file;
+mod feedback;
 mod html_sanitize;
 mod html_table_docx;
 mod llm;
 mod md_docx;
 mod sandbox_fs;
 mod settings_store;
+mod update_check;
 
 use parking_lot::Mutex;
 use sandbox_fs::{
@@ -1021,6 +1024,23 @@ mod open_args_tests {
     }
 }
 
+#[tauri::command]
+fn check_for_update(current_version: String) -> Result<update_check::UpdateCheckResult, String> {
+    update_check::check_latest(&current_version).map_err(map_err)
+}
+
+#[tauri::command]
+fn submit_feedback(
+    kind: String,
+    body: String,
+    contact: Option<String>,
+    app_version: String,
+) -> Result<(), String> {
+    let k = feedback::FeedbackKind::from_api(&kind)
+        .ok_or_else(|| "反馈类型无效（bug / idea / other）".to_string())?;
+    feedback::submit_feedback(k, &body, contact.as_deref().unwrap_or(""), &app_version)
+}
+
 /// 排空待打开队列（冷启动命令行 + 二次实例推入的路径）。
 #[tauri::command]
 fn take_startup_files(state: State<'_, AppState>) -> Result<Vec<String>, String> {
@@ -1133,6 +1153,8 @@ pub fn run() {
             llm_test,
             llm_complete,
             take_startup_files,
+            check_for_update,
+            submit_feedback,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

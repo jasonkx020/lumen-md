@@ -54,9 +54,12 @@ Rust 工具链见 `apps/live/src-tauri/rust-toolchain.toml`（`stable`）。
 - `Ctrl/⌘+O` 打开文件夹 · `Ctrl/⌘+S` 保存 · `Ctrl/⌘+/` 源代码模式
 - `Ctrl/⌘+B` / `Ctrl/⌘+I` 加粗/斜体（编辑器内）
 
-## 版本说明
+## 版本与发版
 
-见 [CHANGELOG.md](CHANGELOG.md)（当前 **0.1.0** 首次发布）。
+- 当前版本：**0.1.0**（首次公开发布）
+- 发布介绍与能力基准线：[docs/releases/0.1.0.md](docs/releases/0.1.0.md)
+- 后续发版约束：[docs/RELEASE.md](docs/RELEASE.md)
+- 更新摘要：[CHANGELOG.md](CHANGELOG.md)
 
 ## 架构
 

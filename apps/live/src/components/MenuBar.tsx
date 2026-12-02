@@ -67,6 +67,10 @@ export type MenuAction =
   | `theme:${ThemeId}`
   | "openSettings"
   | "openLlmSettings"
+  | "checkUpdate"
+  | "feedback"
+  | "tipAuthor"
+  | "privacy"
   | "about"
   | `recent:${string}`;
 
@@ -193,7 +197,14 @@ const MENUS: MenuDef[] = [
   {
     id: "help",
     label: "帮助",
-    items: [{ type: "item", label: "关于墨见", action: "about" }],
+    items: [
+      { type: "item", label: "检查更新…", action: "checkUpdate" },
+      { type: "item", label: "意见反馈…", action: "feedback" },
+      { type: "item", label: "打赏作者…", action: "tipAuthor" },
+      { type: "item", label: "隐私说明…", action: "privacy" },
+      { type: "sep" },
+      { type: "item", label: "关于墨见", action: "about" },
+    ],
   },
 ];
 
