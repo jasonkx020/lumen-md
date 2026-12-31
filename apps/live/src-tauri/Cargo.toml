@@ -2,7 +2,7 @@
 
 [package]
 name = "mojian"
-version = "0.1.1"
+version = "0.1.2"
 description = "墨见 Mojian — 本地所见即所得 Markdown 编辑器"
 authors = ["Mojian"]
 edition = "2021"

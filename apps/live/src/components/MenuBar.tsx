@@ -16,6 +16,7 @@ export type MenuAction =
   | "exportDoc"
   | "exportHtml"
   | "exportImage"
+  | "pdfToLongPng"
   | "copyHtml"
   | "newFile"
   | "quit"
@@ -96,7 +97,7 @@ const MENUS: MenuDef[] = [
       { type: "item", label: "导出为 Word (.docx)…", action: "exportDoc" },
       { type: "item", label: "导出为 HTML…", action: "exportHtml" },
       { type: "item", label: "复制渲染 HTML", action: "copyHtml" },
-      { type: "item", label: "导出预览图…", action: "exportImage" },
+      { type: "item", label: "导出为长图…", action: "exportImage" },
       { type: "sep" },
       { type: "item", label: "退出", action: "quit" },
     ],
@@ -192,6 +193,13 @@ const MENUS: MenuDef[] = [
     items: [
       { type: "item", label: "首选项…", action: "openSettings" },
       { type: "item", label: "大模型配置…", action: "openLlmSettings" },
+    ],
+  },
+  {
+    id: "tools",
+    label: "工具",
+    items: [
+      { type: "item", label: "PDF 转长图…", action: "pdfToLongPng" },
     ],
   },
   {

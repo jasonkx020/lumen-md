@@ -235,6 +235,27 @@ export async function exportMdToHtml(
   });
 }
 
+export async function exportMdToTempPdf(
+  markdown: string,
+  docAbs?: string | null,
+): Promise<string> {
+  return invoke("export_md_to_temp_pdf", {
+    markdown,
+    docAbs: docAbs ?? null,
+  });
+}
+
+export async function readUserPdfBytes(path: string): Promise<string> {
+  return invoke("read_user_pdf_bytes", { path });
+}
+
+export async function writeUserLongImageBytes(
+  path: string,
+  bytesBase64: string,
+): Promise<void> {
+  return invoke("write_user_long_image_bytes", { path, bytesBase64 });
+}
+
 export async function markdownToHtmlString(
   markdown: string,
   docAbs?: string | null,

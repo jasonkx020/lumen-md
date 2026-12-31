@@ -73,6 +73,10 @@ import { FindReplace } from "./components/FindReplace";
 import { WorkspaceSearchModal } from "./components/WorkspaceSearchModal";
 import { StructuredDocEditor } from "./components/StructuredDocEditor";
 import { runExport } from "./export/runExport";
+import {
+  convertPickedPdfToLongPng,
+  exportMarkdownToLongPng,
+} from "./export/runPdfToLongPng";
 import { useSimulatedProgress } from "./export/useSimulatedProgress";
 import {
   findAnchorFromMouseEvent,
@@ -1332,12 +1336,18 @@ export default function App() {
     });
   }, []);
 
+  const refuseNonMarkdownExport = useCallback((tab: EditorTab | undefined) => {
+    if (!tab || usesCrepe(tabDocKind(tab))) return false;
+    const msg =
+      "导出仅支持 Markdown 文档。请先切换到 Markdown 标签后再导出。";
+    setStatus(msg);
+    window.alert(msg);
+    return true;
+  }, []);
+
   const doExport = useCallback(async (kind: "pdf" | "docx" | "html") => {
     const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
-    if (tab && !usesCrepe(tabDocKind(tab))) {
-      setStatus("导出仅支持 Markdown 文档");
-      return;
-    }
+    if (refuseNonMarkdownExport(tab)) return;
     try {
       const md = currentEditorMarkdown();
       markdownRef.current = md;
@@ -1379,7 +1389,64 @@ export default function App() {
     exportProgress.start,
     exportProgress.finish,
     exportProgress.fail,
+    refuseNonMarkdownExport,
   ]);
+
+  const doExportLongPng = useCallback(async () => {
+    const tab = tabsRef.current.find((t) => t.id === activeIdRef.current);
+    if (refuseNonMarkdownExport(tab)) return;
+    try {
+      const md = currentEditorMarkdown();
+      markdownRef.current = md;
+      setStatus("正在导出长图…");
+      const result = await exportMarkdownToLongPng({
+        markdown: md,
+        defaultName: tab?.title ?? "export",
+        docAbs: resolveDocAbs(tab),
+        onWorkStart: () => exportProgress.start("正在导出长图…"),
+      });
+      if (result === "cancelled") {
+        exportProgress.fail();
+        setStatus("已取消导出");
+        return;
+      }
+      await exportProgress.finish();
+      setStatus(result.format === "png" ? "已导出长图 PNG" : "已导出长图 JPG");
+    } catch (e) {
+      exportProgress.fail();
+      setStatus(`导出长图失败: ${e}`);
+    }
+  }, [
+    currentEditorMarkdown,
+    resolveDocAbs,
+    exportProgress.start,
+    exportProgress.finish,
+    exportProgress.fail,
+    refuseNonMarkdownExport,
+  ]);
+
+  const doPdfToLongPng = useCallback(async () => {
+    try {
+      const result = await convertPickedPdfToLongPng({
+        onWorkStart: () => {
+          setStatus("正在将 PDF 转为长图…");
+          exportProgress.start("正在将 PDF 转为长图…");
+        },
+      });
+      if (result === "cancelled") {
+        exportProgress.fail();
+        setStatus("已取消");
+        return;
+      }
+      await exportProgress.finish();
+      setStatus(
+        result.format === "png" ? "已将 PDF 转为长图 PNG" : "已将 PDF 转为长图 JPG",
+      );
+    } catch (e) {
+      exportProgress.fail();
+      setStatus(`PDF 转长图失败: ${e}`);
+    }
+  }, [exportProgress.start, exportProgress.finish, exportProgress.fail]);
 
   const doSaveAs = useCallback(async () => {
     flushActiveToTabs();
@@ -1726,9 +1793,10 @@ export default function App() {
           void doExport("html");
           break;
         case "exportImage":
-          void doExport("html").then(() => {
-            setStatus("已导出 HTML；可用浏览器打开后截长图");
-          });
+          void doExportLongPng();
+          break;
+        case "pdfToLongPng":
+          void doPdfToLongPng();
           break;
         case "copyHtml":
           void copyRenderedHtml();
@@ -1908,6 +1976,8 @@ export default function App() {
       copyRenderedHtml,
       currentEditorMarkdown,
       doExport,
+      doExportLongPng,
+      doPdfToLongPng,
       doSave,
       doSaveAs,
       getEditorSelection,

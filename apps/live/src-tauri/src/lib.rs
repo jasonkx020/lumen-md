@@ -292,6 +292,111 @@ fn export_md_to_pdf(
         .map_err(map_err)
 }
 
+const MAX_PDF_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_LONG_IMAGE_BYTES: usize = 80 * 1024 * 1024;
+
+fn path_ext_lower(p: &Path) -> String {
+    p.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+fn pdf_magic_ok(bytes: &[u8]) -> bool {
+    let n = bytes.len().min(1024);
+    bytes[..n].windows(4).any(|w| w == b"%PDF")
+}
+
+/// 读取用户选出的 PDF（对话框路径）；不走文本 8 MiB 通道。
+#[tauri::command]
+fn read_user_pdf_bytes(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    use base64::Engine;
+    let p = PathBuf::from(path.trim());
+    if !p.is_file() {
+        return Err("PDF 文件不存在".into());
+    }
+    if path_ext_lower(&p) != "pdf" {
+        return Err("仅支持 .pdf".into());
+    }
+    let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+    if meta.len() == 0 {
+        return Err("PDF 为空".into());
+    }
+    if meta.len() > MAX_PDF_BYTES {
+        return Err("PDF 超过 64 MiB 上限".into());
+    }
+    let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+    if !pdf_magic_ok(&bytes) {
+        return Err("不是有效的 PDF 文件".into());
+    }
+    let canon = std::fs::canonicalize(&p).map_err(|e| e.to_string())?;
+    state.allowed_abs.lock().insert(canon);
+    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+}
+
+fn png_magic_ok(bytes: &[u8]) -> bool {
+    bytes.len() >= 8 && &bytes[..8] == b"\x89PNG\r\n\x1a\n"
+}
+
+fn jpeg_magic_ok(bytes: &[u8]) -> bool {
+    bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF
+}
+
+/// 将长图 JPEG/PNG 字节写入用户保存路径。
+#[tauri::command]
+fn write_user_long_image_bytes(path: String, bytes_base64: String) -> Result<(), String> {
+    use base64::Engine;
+    let p = PathBuf::from(path.trim());
+    let ext = path_ext_lower(&p);
+    if ext != "png" && ext != "jpg" && ext != "jpeg" {
+        return Err("目标路径须为 .jpg 或 .png".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(bytes_base64.trim())
+        .map_err(|e| format!("base64 解码失败: {e}"))?;
+    if bytes.is_empty() {
+        return Err("长图内容为空".into());
+    }
+    if bytes.len() > MAX_LONG_IMAGE_BYTES {
+        return Err("长图超过 80 MiB 上限".into());
+    }
+    if ext == "png" {
+        if !png_magic_ok(&bytes) {
+            return Err("不是有效的 PNG".into());
+        }
+    } else if !jpeg_magic_ok(&bytes) {
+        return Err("不是有效的 JPEG".into());
+    }
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&p, &bytes).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 当前文稿导出到临时 PDF，返回绝对路径。
+#[tauri::command]
+fn export_md_to_temp_pdf(
+    state: State<'_, AppState>,
+    markdown: String,
+    doc_abs: Option<String>,
+) -> Result<String, String> {
+    let dir = std::env::temp_dir().join(format!(
+        "mojian-pdf2png-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let pdf = dir.join("export.pdf");
+    let ctx = export_ctx_from_state(&state, doc_abs);
+    export_file::md_to_pdf_with_ctx(&markdown, &pdf, &ctx).map_err(map_err)?;
+    let canon = std::fs::canonicalize(&pdf).map_err(|e| e.to_string())?;
+    state.allowed_abs.lock().insert(canon.clone());
+    Ok(canon.to_string_lossy().into_owned())
+}
+
 /// 另存为：校验扩展名、写入并加入白名单。
 #[tauri::command]
 fn register_and_write_abs(
@@ -1139,6 +1244,9 @@ pub fn run() {
             register_and_write_abs,
             export_md_to_docx,
             export_md_to_pdf,
+            export_md_to_temp_pdf,
+            read_user_pdf_bytes,
+            write_user_long_image_bytes,
             export_md_to_html,
             markdown_to_html_string,
             fs_save_asset,
